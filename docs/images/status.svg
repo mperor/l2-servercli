@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="440" viewBox="0 0 920 440" role="img" aria-label="Output of ./l2server.sh: the selected server and chronicle, client protocol, login and game addresses, state, warnings and the next commands">
+  <rect width="920" height="440" rx="12" fill="#0b0e18"/>
+  <rect x="0.5" y="0.5" width="919" height="439" rx="11.5" fill="none" stroke="#2b3350"/>
+  <path d="M12 0.5 H908 A11.5 11.5 0 0 1 919.5 12 V36 H0.5 V12 A11.5 11.5 0 0 1 12 0.5 Z" fill="#161c33"/>
+  <circle cx="24" cy="18" r="6" fill="#ff5f57"/>
+  <circle cx="44" cy="18" r="6" fill="#febc2e"/>
+  <circle cx="64" cy="18" r="6" fill="#28c840"/>
+  <text x="460" y="23" text-anchor="middle" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#6c7593">l2server.sh status</text>
+
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="13.5" fill="#c9cfe0">
+    <text x="22" y="66"><tspan fill="#9fd3a8">$</tspan> ./l2server.sh</text>
+    <text x="22" y="96"><tspan font-weight="700" fill="#f4f1ea">L2JLisvus  ScionsOfDestiny</tspan><tspan dx="16" fill="#6c7593">(project l2server-lisvus-scionsofdestiny)</tspan></text>
+    <text x="40" y="126"><tspan fill="#8f98b5">Client protocol</tspan><tspan x="180"><tspan fill="#e6c776">656-665</tspan> <tspan fill="#6c7593">(the game client must use a revision in this range)</tspan></tspan></text>
+    <text x="40" y="146"><tspan fill="#8f98b5">Login</tspan><tspan x="180"><tspan fill="#e6c776">127.0.0.1:2106</tspan> <tspan fill="#6c7593">(the address to set in the client)</tspan></tspan></text>
+    <text x="40" y="166"><tspan fill="#8f98b5">Game</tspan><tspan x="180"><tspan fill="#e6c776">127.0.0.1:7777</tspan> <tspan fill="#6c7593">(the login server sends clients here: EXTERNAL_HOST in .env)</tspan></tspan></text>
+    <text x="40" y="186"><tspan fill="#8f98b5">State</tspan><tspan x="180">db running (healthy), login running, game running - <tspan fill="#9fd3a8">registered on login, ready</tspan></tspan></text>
+    <text x="22" y="216"><tspan font-weight="700" fill="#febc2e">Warning:</tspan> no geodata in geodata/lisvus/ - characters and monsters walk through walls, no pathfinding</text>
+    <text x="22" y="246"><tspan font-weight="700" fill="#f4f1ea">Next:</tspan></text>
+    <text x="40" y="266">connect a game client<tspan x="360" fill="#6c7593">to 127.0.0.1:2106, see README "Connecting a client"</tspan></text>
+    <text x="40" y="286"><tspan fill="#e6c776">./l2server.sh logs game</tspan><tspan x="360" fill="#6c7593">follow the game server log</tspan></text>
+    <text x="40" y="306"><tspan fill="#e6c776">./l2server.sh down</tspan><tspan x="360" fill="#6c7593">stop this server</tspan></text>
+    <text x="40" y="326"><tspan fill="#e6c776">./l2server.sh chronicle</tspan><tspan x="360" fill="#6c7593">list the chronicles (1)</tspan></text>
+    <text x="40" y="346"><tspan fill="#e6c776">./l2server.sh acis [chronicle]</tspan><tspan x="360" fill="#6c7593">switch to aCis</tspan></text>
+    <text x="40" y="366"><tspan fill="#e6c776">./l2server.sh l2j [chronicle]</tspan><tspan x="360" fill="#6c7593">switch to "L2J Server"</tspan></text>
+    <text x="40" y="386"><tspan fill="#e6c776">./l2server.sh l2jmobius [chronicle]</tspan><tspan x="360" fill="#6c7593">switch to L2jMobius</tspan></text>
+    <text x="22" y="416"><tspan fill="#9fd3a8">$</tspan> <tspan fill="#e6c776">▌</tspan></text>
+  </g>
+</svg>

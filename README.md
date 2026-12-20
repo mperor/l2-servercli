@@ -4,12 +4,14 @@ Start and switch open-source Lineage II server emulators with one command, e.g. 
 server at hand while working on a client. Each server is built from its official repository inside Docker
 and runs with MariaDB; every server and chronicle keeps its own data.
 
-| Server | Chronicles | Client protocol | Details |
-|---|---|---|---|
-| `l2jmobius` (default) | any of the L2jMobius monorepo, default Interlude | from the chronicle's `Server.ini` | [servers/l2jmobius](servers/l2jmobius/README.md) |
-| `acis` | Interlude | 737-746 | [servers/acis](servers/acis/README.md) |
-| `l2j` | Interlude (default), High Five | 740-746 / 267-273 | [servers/l2j](servers/l2j/README.md) |
-| `lisvus` | Scions of Destiny (C4) | 656-665 | [servers/lisvus](servers/lisvus/README.md) |
+<p align="center">
+  <a href="servers/l2jmobius/README.md"><img src="docs/images/server-l2jmobius.svg" alt="L2jMobius (default): 37 chronicles from C1 to Essence, default Interlude; client protocol per chronicle; Java 27, Ant; gitlab.com/MobiusDevelopment" width="49%"></a>
+  <a href="servers/acis/README.md"><img src="docs/images/server-acis.svg" alt="aCis: Interlude; client protocol 737-746; Java 21, Ant; gitlab.com/Tryskell" width="49%"></a>
+  <a href="servers/l2j/README.md"><img src="docs/images/server-l2j.svg" alt="L2J Server: Interlude (default) and High Five; client protocol 740-746 / 267-273; Java 25, Maven; bitbucket.org/l2jserver" width="49%"></a>
+  <a href="servers/lisvus/README.md"><img src="docs/images/server-lisvus.svg" alt="L2JLisvus: Scions of Destiny (C4); client protocol 656-665; Java 25, Ant; gitlab.com/TheDnR" width="49%"></a>
+</p>
+
+Click a server for its details: configuration, geodata, GM level, source changes.
 
 ## Requirements
 
@@ -28,7 +30,11 @@ cd l2-servercli
 
 The first run creates `.env`, downloads the selected server's source (shallow; only the selected
 chronicle), builds the image and starts `db`, `login` and `game`; the first database start imports the
-SQL schema.
+SQL schema. `./l2server.sh` then shows what runs, where to connect and what to do next:
+
+<p align="center">
+  <img src="docs/images/status.svg" alt="Output of ./l2server.sh: server and chronicle, client protocol 656-665, login 127.0.0.1:2106, game 127.0.0.1:7777, state ready, a geodata warning and the next commands" width="100%">
+</p>
 
 ## Switching
 

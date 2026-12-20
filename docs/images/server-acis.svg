@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="250" viewBox="0 0 560 250" role="img" aria-label="aCis: Interlude; client protocol 737 - 746; Java 21 · Ant; source gitlab.com/Tryskell">
+  <rect width="560" height="250" rx="16" fill="#0f1322"/>
+  <rect x="1" y="1" width="558" height="248" rx="15" fill="none" stroke="#2b3350"/>
+  <clipPath id="card"><rect width="560" height="250" rx="16"/></clipPath>
+  <rect x="0" y="0" width="8" height="250" fill="#2dd4bf" clip-path="url(#card)"/>
+  <g font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+    <text x="32" y="56" font-size="30" font-weight="700" fill="#f4f1ea">aCis</text>
+    
+    <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="15">
+      <text x="32" y="84" fill="#2dd4bf">./l2server.sh acis</text>
+    </g>
+    <line x1="32" y1="104" x2="528" y2="104" stroke="#2b3350"/>
+    <g font-size="16" fill="#6c7593">
+      <text x="32" y="136">Chronicles</text>
+      <text x="32" y="166">Client protocol</text>
+      <text x="32" y="196">Built with</text>
+      <text x="32" y="226">Source</text>
+    </g>
+    <g font-size="17" fill="#d7dcec">
+      <text x="170" y="136">Interlude</text>
+      <text x="170" y="166">737 - 746</text>
+      <text x="170" y="196">Java 21 · Ant</text>
+      <text x="170" y="226">gitlab.com/Tryskell</text>
+    </g>
+  </g>
+</svg>
