@@ -1,0 +1,60 @@
+# Builds each server's default chronicle with the pinned sources and starts it until the game server is
+# registered on the login server, through l2server.sh like a user would. Runs on changes to main, on pull
+# requests and when the upstream workflow asks for it (pushes made with GITHUB_TOKEN start no workflows).
+name: Servers
+
+on:
+  push:
+    branches: [main]
+    paths: ["sources/**", "servers/**", "docker-compose.yml", "l2server.sh", ".gitmodules", ".github/workflows/servers.yml"]
+  pull_request:
+    paths: ["sources/**", "servers/**", "docker-compose.yml", "l2server.sh", ".gitmodules", ".github/workflows/servers.yml"]
+  workflow_dispatch:
+    inputs:
+      server:
+        description: "Server to test (empty: all)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  start:
+    name: ${{ matrix.server }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # One server when started for it, otherwise all
+        server: ${{ fromJSON(inputs.server && format('["{0}"]', inputs.server) || '["l2jmobius","acis","l2j","lisvus"]') }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select ${{ matrix.server }}
+        run: ./l2server.sh ${{ matrix.server }}
+
+      - name: Build and start
+        run: ./l2server.sh up
+
+      - name: Wait for the game server to register on the login server
+        run: |
+          for _ in $(seq 1 120); do
+            if ./l2server.sh status | grep -q 'registered on login, ready'; then
+              ./l2server.sh status
+              exit 0
+            fi
+            sleep 5
+          done
+          ./l2server.sh status
+          echo "::error::The game server did not register on the login server within 10 minutes"
+          exit 1
+
+      - name: Logs
+        if: always()
+        run: docker compose logs --no-color --tail 200 login game
+
+      - name: Stop
+        if: always()
+        run: docker compose down -v

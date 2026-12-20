@@ -1,5 +1,8 @@
 # L2 Server CLI
 
+[![Servers](https://github.com/mperor/l2-servercli/actions/workflows/servers.yml/badge.svg?branch=main)](https://github.com/mperor/l2-servercli/actions/workflows/servers.yml)
+[![Upstream updates](https://img.shields.io/github/issues-pr/mperor/l2-servercli/upstream?label=upstream%20updates)](https://github.com/mperor/l2-servercli/pulls?q=is%3Apr+is%3Aopen+label%3Aupstream)
+
 Start and switch open-source Lineage II server emulators with one command, e.g. to have a compatible
 server at hand while working on a client. Each server is built from its official repository inside Docker
 and runs with MariaDB; every server and chronicle keeps its own data.

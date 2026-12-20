@@ -1,0 +1,99 @@
+# Weekly check of every submodule against its upstream branch (.gitmodules). For each server with newer
+# upstream commits it opens a pull request (branch upstream/<server>, label "upstream") that moves the
+# submodule commits, or updates the open one, and starts the Servers workflow for that server on it.
+# Only git ls-remote is used: no server source is downloaded here.
+name: Upstream
+
+on:
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  actions: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Find submodules behind upstream
+        run: |
+          : > "$RUNNER_TEMP/updates"
+          for name in $(git config -f .gitmodules --get-regexp '^submodule\..*\.path$' | awk '{print $1}' | sed 's/^submodule\.//; s/\.path$//'); do
+            path="$(git config -f .gitmodules "submodule.$name.path")"
+            url="$(git config -f .gitmodules "submodule.$name.url")"
+            branch="$(git config -f .gitmodules "submodule.$name.branch" || echo master)"
+            pin="$(git ls-tree HEAD "$path" | awk '{print $3}')"
+            head="$(git ls-remote "$url" "refs/heads/$branch" | awk '{print $1}')"
+            if [ -z "$head" ]; then
+              echo "::warning::$path: branch $branch not found at $url"
+              continue
+            fi
+            [ "$pin" = "$head" ] && { echo "$path is up to date (${pin:0:10})"; continue; }
+            # The server is the one whose compose.yml builds from sources/<first directory of the path>
+            dir="$(echo "$path" | cut -d/ -f2)"
+            server="$(grep -lE "\./sources/$dir(/|\$|[^A-Za-z0-9_])" servers/*/compose.yml | cut -d/ -f2 | head -1)"
+            echo "$path ${pin:0:10} -> ${head:0:10} ($server)"
+            echo "$server $path $pin $head $url" >> "$RUNNER_TEMP/updates"
+          done
+
+      - name: Open or update pull requests
+        run: |
+          [ -s "$RUNNER_TEMP/updates" ] || { echo "Everything is up to date"; exit 0; }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch -q --depth 1 origin "+refs/heads/upstream/*:refs/remotes/origin/upstream/*" || true
+          gh label create upstream --color 0e8a16 --description "Server source update from upstream" --force
+
+          for server in $(cut -d' ' -f1 "$RUNNER_TEMP/updates" | sort -u); do
+            name="$(sed -n 's/^PROVIDER_NAME=//p' "servers/$server/provider.sh" | tr -d "\"'")"
+            branch="upstream/$server"
+            git checkout -q -B "$branch" origin/main
+            moved=() links=""
+            while read -r s path pin head url; do
+              [ "$s" = "$server" ] || continue
+              git update-index --cacheinfo "160000,$head,$path"
+              moved+=("$path ${head:0:9}")
+              base="${url%.git}"
+              case "$url" in
+                *bitbucket.org*) link="$base/branches/compare/$head%0D$pin" ;;
+                *) link="$base/-/compare/$pin...$head" ;;
+              esac
+              case "$url" in *github.com*) link="$base/compare/$pin...$head" ;; esac
+              links+="- \`$path\`: \`${pin:0:10}\` -> \`${head:0:10}\` ([changes]($link))"$'\n'
+            done < "$RUNNER_TEMP/updates"
+            if [ ${#moved[@]} = 1 ]; then
+              title="Update $name to ${moved[0]##* }"
+            else
+              joined="$(printf ', %s' "${moved[@]}")"
+              title="Update $name (${joined:2})"
+            fi
+            git commit -q -m "$title"
+
+            # Nothing new since the last run: the open pull request already has these commits
+            if git rev-parse -q --verify "origin/$branch" > /dev/null \
+              && [ "$(git rev-parse "HEAD^{tree}")" = "$(git rev-parse "origin/$branch^{tree}")" ]; then
+              echo "$branch is already up to date"
+              continue
+            fi
+            git push -q -f origin "$branch"
+
+            body="$(printf '%s\n%s\n%s\n' \
+              "Moves the $name sources to the latest upstream commits:" \
+              "$links" \
+              "The Servers check builds the default chronicle and starts it until the game server registers on the login server, on a new database. Databases created with the previous commits may not fit a changed SQL schema; recreate them (\`./l2server.sh down\`, remove the project's \`db-data\` volume, \`./l2server.sh up\`) if the game server logs SQL errors.")"
+            number="$(gh pr list --head "$branch" --state open --json number --jq '.[0].number')"
+            if [ -n "$number" ]; then
+              gh pr edit "$number" --title "$title" --body "$body"
+            else
+              gh pr create --base main --head "$branch" --title "$title" --body "$body" --label upstream
+            fi
+            gh workflow run servers.yml --ref "$branch" -f server="$server"
+          done

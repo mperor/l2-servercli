@@ -37,3 +37,8 @@ git add sources/<...> && git commit -m "Update <server>"
 
 The submodule commits recorded in this repository are what everybody cloning it builds, so updates are
 explicit and reproducible.
+
+In this repository this happens automatically: the `Upstream` workflow checks every submodule against its
+upstream branch each Monday and opens a pull request per server (label `upstream`), which the `Servers`
+workflow tests by building the default chronicle and starting it until the game server registers on the
+login server. Merging it is the explicit step. In your own copy, `./l2server.sh update` does the same locally.
