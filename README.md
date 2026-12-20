@@ -5,7 +5,7 @@ server at hand while working on a client. Each server is built from its official
 and runs with MariaDB; every server and chronicle keeps its own data.
 
 <p align="center">
-  <a href="servers/l2jmobius/README.md"><img src="docs/images/server-l2jmobius.svg" alt="L2jMobius (default): 37 chronicles from C1 to Essence, default Interlude; client protocol per chronicle; Java 27, Ant; gitlab.com/MobiusDevelopment" width="49%"></a>
+  <a href="servers/l2jmobius/README.md"><img src="docs/images/server-l2jmobius.svg" alt="L2jMobius (default): 42 chronicles from C1 to Essence, default Interlude; client protocol per chronicle; Java 27, Ant; gitlab.com/MobiusDevelopment" width="49%"></a>
   <a href="servers/acis/README.md"><img src="docs/images/server-acis.svg" alt="aCis: Interlude; client protocol 737-746; Java 21, Ant; gitlab.com/Tryskell" width="49%"></a>
   <a href="servers/l2j/README.md"><img src="docs/images/server-l2j.svg" alt="L2J Server: Interlude (default) and High Five; client protocol 740-746 / 267-273; Java 25, Maven; bitbucket.org/l2jserver" width="49%"></a>
   <a href="servers/lisvus/README.md"><img src="docs/images/server-lisvus.svg" alt="L2JLisvus: Scions of Destiny (C4); client protocol 656-665; Java 25, Ant; gitlab.com/TheDnR" width="49%"></a>
@@ -96,7 +96,8 @@ type `//admin` in the game chat.
 
 - Inspired by [stsourlidakis/l2jmobius-docker](https://github.com/stsourlidakis/l2jmobius-docker) (WTFPL),
   rewritten for the current L2jMobius layout and generalised to several server emulators.
-- L2jMobius, L2J Server and L2JLisvus are licensed under the GNU GPL v3; see the upstream repositories. The public
+- L2J Server and L2JLisvus are licensed under the GNU GPL v3. L2jMobius is moving from the GNU GPL v3 to the
+  MIT License (new and rewritten code is MIT). See the upstream repositories. The public
   aCis repository ships no license file; see its project page.
 - This repository's own files are licensed under the [MIT License](LICENSE). The server sources are not
   part of it; they are downloaded from their upstream repositories under their own licenses.
