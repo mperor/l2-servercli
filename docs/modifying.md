@@ -36,7 +36,17 @@ git add sources/<...> && git commit -m "Update <server>"
 ```
 
 The submodule commits recorded in this repository are what everybody cloning it builds, so updates are
-explicit and reproducible.
+explicit and reproducible. After `git pull` brings a newer recorded commit, `./l2server.sh up` moves the
+source to it (unless the source has local changes or was moved on purpose with `update`).
+
+An update can change the SQL schema, which an existing database does not follow (the servers have no
+migrations). `./l2server.sh status` warns when the SQL a database was created from has changed. Then:
+
+```bash
+./l2server.sh backup          # database and game state into data/backups/<project>/
+./l2server.sh reset           # new database from the current SQL (accounts and characters are gone)
+./l2server.sh restore <name>  # back to the backup, e.g. to stay on the old version
+```
 
 In this repository this happens automatically: the `Upstream` workflow checks every submodule against its
 upstream branch each Monday and opens a pull request per server (label `upstream`), which the `Servers`

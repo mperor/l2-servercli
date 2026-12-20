@@ -88,7 +88,7 @@ jobs:
             body="$(printf '%s\n%s\n%s\n' \
               "Moves the $name sources to the latest upstream commits:" \
               "$links" \
-              "The Servers check builds the default chronicle and starts it until the game server registers on the login server, on a new database. Databases created with the previous commits may not fit a changed SQL schema; recreate them (\`./l2server.sh down\`, remove the project's \`db-data\` volume, \`./l2server.sh up\`) if the game server logs SQL errors.")"
+              "The Servers check builds the default chronicle and starts it until the game server registers on the login server, on a new database. Databases created with the previous commits may not fit a changed SQL schema: \`./l2server.sh status\` warns when the SQL changed; then \`./l2server.sh backup\` and \`./l2server.sh reset\`.")"
             number="$(gh pr list --head "$branch" --state open --json number --jq '.[0].number')"
             if [ -n "$number" ]; then
               gh pr edit "$number" --title "$title" --body "$body"

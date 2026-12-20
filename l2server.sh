@@ -73,6 +73,45 @@ sub() {
 	git -C "$(submodule_path "$name")" -c core.longpaths=true "$@"
 }
 
+# The submodule commit this repository records (what everybody cloning it builds)
+recorded_commit() { git ls-tree HEAD "$1" | awk '{print $3}'; }
+
+# Fetches one commit shallow and blob-less. Fetching a commit by id is not allowed by every host; the
+# branch from .gitmodules is the fallback.
+fetch_commit() {
+	local name="$1" sha="$2" branch
+	sub "$name" fetch -q --depth 1 --filter=blob:none origin "$sha" 2> /dev/null && return
+	branch="$(git config -f .gitmodules "submodule.$name.branch" || echo master)"
+	sub "$name" fetch -q --filter=blob:none --shallow-since=2000-01-01 origin "$branch"
+}
+
+# Moves an existing checkout to the recorded commit when that changed since the last sync (e.g. after
+# git pull of an update). A checkout moved on purpose ($CLI update, own commits) is left alone; so is one
+# with local changes. The last synced commit is kept in the submodule's git config (l2server.synced).
+sync_submodule() {
+	local name="$1" path recorded current synced
+	path="$(submodule_path "$name")"
+	recorded="$(recorded_commit "$path")"
+	current="$(sub "$name" rev-parse HEAD)"
+	synced="$(sub "$name" config --get l2server.synced || echo "$current")"
+	if [ "$current" = "$recorded" ]; then
+		[ "$synced" = "$recorded" ] || sub "$name" config l2server.synced "$recorded"
+		return
+	fi
+	if [ "$synced" = "$recorded" ]; then
+		warn "$path is at ${current:0:10}, this repository records ${recorded:0:10} (record it with: git add $path)"
+		return
+	fi
+	if [ -n "$(sub "$name" status --porcelain --untracked-files=no)" ]; then
+		warn "$path has local changes, so it stays at ${current:0:10} instead of the recorded ${recorded:0:10}"
+		return
+	fi
+	log "Moving $path ${current:0:10} -> ${recorded:0:10}, the commit this repository records"
+	fetch_commit "$name" "$recorded"
+	sub "$name" checkout -q "$recorded"
+	sub "$name" config l2server.synced "$recorded"
+}
+
 # Clones a submodule shallow and blob-less; with sparse directories given, only those are checked out
 ensure_submodule() {
 	local name="$1"
@@ -81,6 +120,7 @@ ensure_submodule() {
 	path="$(submodule_path "$name")"
 	[ -n "$path" ] || die "Submodule $name not found in .gitmodules"
 	if [ -e "$path/.git" ]; then
+		sync_submodule "$name"
 		return
 	fi
 
@@ -92,7 +132,7 @@ ensure_submodule() {
 
 	local url sha
 	url="$(git config -f .gitmodules "submodule.$name.url")"
-	sha="$(git ls-tree HEAD "$path" | awk '{print $3}')"
+	sha="$(recorded_commit "$path")"
 	[ -n "$sha" ] || die "Submodule commit for $path not found in HEAD"
 
 	log "Cloning $url${*:+ (sparse: $*)}, commit ${sha:0:10}"
@@ -102,13 +142,9 @@ ensure_submodule() {
 	if [ $# -gt 0 ]; then
 		sub "$name" sparse-checkout set --cone "$@"
 	fi
-	# Fetching a commit by id is not allowed by every host; the branch from .gitmodules is the fallback
-	if ! sub "$name" fetch -q --depth 1 --filter=blob:none origin "$sha" 2> /dev/null; then
-		local branch
-		branch="$(git config -f .gitmodules "submodule.$name.branch" || echo master)"
-		sub "$name" fetch -q --filter=blob:none --shallow-since=2000-01-01 origin "$branch"
-	fi
+	fetch_commit "$name" "$sha"
 	sub "$name" checkout -q "$sha"
+	sub "$name" config l2server.synced "$sha"
 	git submodule init "$path"
 	git submodule absorbgitdirs "$path"
 }
@@ -140,10 +176,39 @@ running_other_projects() {
 	l2_projects | grep -vx "$(env_get COMPOSE_PROJECT_NAME)" || true
 }
 
+# The SQL directories the database is created from (mounted under /l2-sql by servers/<SERVER>/compose.yml),
+# one "<directory> <git tree id>" line each. The tree ids come from git, so no file has to be read; they
+# change only when the SQL itself changes, not with every commit of a repository holding many chronicles.
+sql_fingerprint() {
+	local dir top prefix tree
+	while read -r dir; do
+		[ -d "$dir" ] || continue
+		top="$(git -C "$dir" rev-parse --show-toplevel 2> /dev/null)" || continue
+		prefix="$(git -C "$dir" rev-parse --show-prefix)"
+		tree="$(git -C "$top" rev-parse "HEAD:${prefix%/}" 2> /dev/null)" || continue
+		echo "$dir $tree"
+	done < <(sed -n 's|^ *- \./\(sources/[^:]*\):/l2-sql.*|\1|p' "servers/$(env_get SERVER)/compose.yml" \
+		| sed "s|\${CHRONICLE}|$(env_get CHRONICLE)|g")
+}
+
+# The fingerprint of the SQL the project's database was created from, written when it is created
+sql_fingerprint_file() { echo "data/db-sql/$(env_get COMPOSE_PROJECT_NAME)"; }
+
+save_sql_fingerprint() {
+	mkdir -p data/db-sql
+	sql_fingerprint > "$(sql_fingerprint_file)"
+}
+
 # Things that work differently than one might expect for this setup
 show_notes() {
-	local server count p
+	local server count p file current
 	server="$(env_get SERVER)"
+	file="$(sql_fingerprint_file)"
+	current="$(sql_fingerprint)"
+	if [ -s "$file" ] && [ -n "$current" ] && [ "$current" != "$(cat "$file")" ]; then
+		warn "the SQL schema changed since this database was created; if the game server logs SQL errors," \
+			"back it up ($CLI backup) and recreate it ($CLI reset)"
+	fi
 	count="$(ls "geodata/$server" 2>/dev/null | grep -c -E "$PROVIDER_GEODATA_FILES" || true)"
 	if [ "$count" = 0 ]; then
 		warn "no geodata in geodata/$server/ - characters and monsters walk through walls, no pathfinding"
@@ -172,8 +237,12 @@ cmd_status() {
 	project="$(env_get COMPOSE_PROJECT_NAME)"
 
 	state="$(services_state)"
-	if docker compose ps --status running -q game 2>/dev/null | grep -q .; then
-		if docker compose logs --no-log-prefix game 2>/dev/null | grep -q "$PROVIDER_REGISTERED_LOG"; then
+	local game started
+	game="$(docker compose ps --status running -q game 2>/dev/null || true)"
+	if [ -n "$game" ]; then
+		# Only the log since the container's last start: a restarted container keeps the earlier output
+		started="$(docker inspect -f '{{.State.StartedAt}}' "$game")"
+		if grep -q "$PROVIDER_REGISTERED_LOG" < <(docker compose logs --no-log-prefix --since "$started" game 2>/dev/null); then
 			ready=true
 			state="$state - registered on login, ready"
 		else
@@ -228,7 +297,7 @@ cmd_status() {
 }
 
 stop_running() {
-	if docker compose ps -q 2>/dev/null | grep -q .; then
+	if grep -q . < <(docker compose ps -q 2>/dev/null); then
 		log "Stopping running $(env_get SERVER) $(env_get CHRONICLE)"
 		docker compose --profile tools down
 	fi
@@ -283,8 +352,13 @@ cmd_up() {
 	prepare
 	remove_other_projects
 	migrate_legacy_volumes
+	# A database volume that does not exist yet (also not from migrate_legacy_volumes) is created from the
+	# current SQL; its fingerprint tells later whether that SQL has changed
+	local fresh=false
+	docker volume inspect "$(env_get COMPOSE_PROJECT_NAME)_db-data" > /dev/null 2>&1 || fresh=true
 	log "Building and starting"
 	docker compose up -d --build "$@"
+	$fresh && save_sql_fingerprint
 	echo
 	cmd_status
 }
@@ -396,6 +470,92 @@ cmd_gm() {
 	log "Set access level $level on $count character(s) of $login"
 }
 
+# confirm <question>: asks on a terminal; elsewhere (scripts, CI) --yes is required
+confirm() {
+	$ASSUME_YES && return 0
+	[ -t 0 ] || die "$1 Add --yes to confirm."
+	local answer
+	read -r -p "$1 [y/N] " answer
+	[[ "$answer" =~ ^[yY] ]] || die "Cancelled"
+}
+
+backups_dir() { echo "data/backups/$(env_get COMPOSE_PROJECT_NAME)"; }
+
+# The project's database and game state (registration) into data/backups/<project>/<date-time>/, with
+# the SQL fingerprint, so restore brings back the matching warning state as well
+cmd_backup() {
+	local project dir
+	project="$(env_get COMPOSE_PROJECT_NAME)"
+	docker volume inspect "${project}_db-data" > /dev/null 2>&1 || die "$project has no database yet; start it with: $CLI up"
+	dir="$(backups_dir)/$(date +%Y%m%d-%H%M%S)"
+	mkdir -p "$dir"
+	docker compose up -d --wait db
+	log "Backing up the database"
+	# --single-transaction: a consistent dump while the servers keep running
+	docker compose exec -T db sh -c 'mariadb-dump -uroot -p"$MARIADB_ROOT_PASSWORD" --single-transaction \
+		--databases "$MARIADB_DATABASE" | gzip' > "$dir/database.sql.gz"
+	if docker volume inspect "${project}_game-state" > /dev/null 2>&1; then
+		log "Backing up the game state"
+		# MSYS_NO_PATHCONV: Git Bash would turn /state into a Windows path (no effect elsewhere)
+		MSYS_NO_PATHCONV=1 docker run --rm -v "${project}_game-state:/state:ro" --entrypoint tar mariadb:11.8 -czf - -C /state . \
+			> "$dir/state.tar.gz"
+	fi
+	[ -f "$(sql_fingerprint_file)" ] && cp "$(sql_fingerprint_file)" "$dir/sql-fingerprint"
+	log "Saved $dir ($(du -sh "$dir" | cut -f1)). Restore it with: $CLI restore $(basename "$dir")"
+}
+
+cmd_restore() {
+	local project name="${1:-}" dir
+	project="$(env_get COMPOSE_PROJECT_NAME)"
+	if [ -z "$name" ]; then
+		echo "Backups of $project (in $(backups_dir)/):"
+		ls -1 "$(backups_dir)" 2> /dev/null | sed 's/^/  /' | grep . || echo "  none; make one with: $CLI backup"
+		echo "Restore one with: $CLI restore <name>"
+		return
+	fi
+	dir="$(backups_dir)/$name"
+	[ -f "$dir/database.sql.gz" ] || die "No backup $name of $project. List them with: $CLI restore"
+	confirm "Replace the database and game state of $project with backup $name?"
+
+	prepare
+	remove_other_projects
+	# Creates the volumes the compose way (also game-state for an older backup) without starting the servers
+	docker compose up --no-start
+	docker compose stop login game > /dev/null 2>&1 || true
+	docker compose up -d --wait db
+	log "Restoring the database"
+	docker compose exec -T db sh -c 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" -e "DROP DATABASE IF EXISTS \`$MARIADB_DATABASE\`"'
+	docker compose exec -T db sh -c 'gunzip | mariadb -uroot -p"$MARIADB_ROOT_PASSWORD"' < "$dir/database.sql.gz"
+	if [ -f "$dir/state.tar.gz" ]; then
+		log "Restoring the game state"
+		MSYS_NO_PATHCONV=1 docker run --rm -i -v "${project}_game-state:/state" --entrypoint sh mariadb:11.8 \
+			-c 'find /state -mindepth 1 -delete && tar -xzf - -C /state' < "$dir/state.tar.gz"
+	fi
+	mkdir -p data/db-sql
+	if [ -f "$dir/sql-fingerprint" ]; then cp "$dir/sql-fingerprint" "$(sql_fingerprint_file)"; else rm -f "$(sql_fingerprint_file)"; fi
+	log "Starting"
+	docker compose up -d
+	echo
+	cmd_status
+}
+
+# Recreates the project's database from the current SQL (e.g. after an update changed the schema)
+cmd_reset() {
+	local project
+	project="$(env_get COMPOSE_PROJECT_NAME)"
+	confirm "Delete the database (accounts, characters) and game state of $project and create them anew? Back up first with: $CLI backup."
+	docker compose --profile tools down
+	local key
+	for key in db-data game-state; do
+		if docker volume inspect "${project}_$key" > /dev/null 2>&1; then
+			log "Removing volume ${project}_$key"
+			docker volume rm "${project}_$key" > /dev/null
+		fi
+	done
+	rm -f "$(sql_fingerprint_file)"
+	cmd_up
+}
+
 # figlet -f smslant "L2 Server CLI"; only on a terminal, so redirected output stays plain
 show_banner() {
 	[ -t 1 ] || return 0
@@ -426,6 +586,10 @@ Usage: $CLI [command]   (without a command: status)
                       Same as server <server> [chronicle], e.g. $CLI acis
   chronicle [name]    List the current server's chronicles or switch to one
   update              Move the server source to the latest upstream commit
+  backup              Save the database and game state to data/backups/<project>/
+  restore [name]      List the backups or restore one (replaces the current database)
+  reset               Delete the database and game state and create them from the current SQL
+                      (restore and reset ask first; --yes skips the question)
   gm                  List characters with their access levels
   gm <login> [level]  Set the access level of an account's characters (default: the server's Master level)
   tools               Start phpMyAdmin on http://localhost:\$PHPMYADMIN_PORT
@@ -434,6 +598,17 @@ EOF
 
 command="${1:-status}"
 [ $# -gt 0 ] && shift
+
+# --yes answers the questions of restore and reset
+ASSUME_YES=false
+args=()
+for arg in "$@"; do
+	case "$arg" in
+		-y | --yes) ASSUME_YES=true ;;
+		*) args+=("$arg") ;;
+	esac
+done
+set -- ${args[@]+"${args[@]}"}
 
 case "$command" in
 	help | -h | --help) cmd_help; exit ;;
@@ -445,7 +620,7 @@ sync_project
 
 # Commands acting on the stack first say which server and chronicle that is
 case "$command" in
-	up | down | restart | logs | ps | update | gm | tools) show_context ;;
+	up | down | restart | logs | ps | update | gm | tools | backup | restore | reset) show_context ;;
 esac
 
 case "$command" in
@@ -459,6 +634,9 @@ case "$command" in
 	chronicle) cmd_chronicle "$@" ;;
 	update) cmd_update ;;
 	gm) cmd_gm "$@" ;;
+	backup) cmd_backup ;;
+	restore) cmd_restore "$@" ;;
+	reset) cmd_reset ;;
 	tools) prepare && docker compose --profile tools up -d phpmyadmin ;;
 	*)
 		# ./l2server.sh <server> [chronicle] is a shortcut for ./l2server.sh server <server> [chronicle]

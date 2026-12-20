@@ -65,6 +65,9 @@ every server and chronicle stay in their own Docker volumes.
 | `./l2server.sh <server> [chronicle]` | Switch server (also `./l2server.sh server [name [chronicle]]`; without a name: list) |
 | `./l2server.sh chronicle [name]` | List the chronicles or switch to one |
 | `./l2server.sh update` | Move the server's source to the latest upstream commit |
+| `./l2server.sh backup` | Save the database and game state to `data/backups/<project>/` |
+| `./l2server.sh restore [name]` | List the backups or restore one |
+| `./l2server.sh reset` | Delete the database and game state and create them from the current SQL |
 | `./l2server.sh gm [<login> [level]]` | List characters and access levels, or make an account's characters GM |
 | `./l2server.sh tools` | Start phpMyAdmin on http://localhost:8080 |
 | `./l2server.sh help` | All commands |
