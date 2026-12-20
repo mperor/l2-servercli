@@ -33,3 +33,8 @@
 	url = https://bitbucket.org/l2jserver/l2j-server-datapack.git
 	branch = Interlude
 	shallow = true
+[submodule "lisvus"]
+	path = sources/lisvus
+	url = https://gitlab.com/TheDnR/l2j-lisvus.git
+	branch = main
+	shallow = true

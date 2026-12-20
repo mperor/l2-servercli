@@ -9,6 +9,7 @@ and runs with MariaDB; every server and chronicle keeps its own data.
 | `l2jmobius` (default) | any of the L2jMobius monorepo, default Interlude | from the chronicle's `Server.ini` | [servers/l2jmobius](servers/l2jmobius/README.md) |
 | `acis` | Interlude | 737-746 | [servers/acis](servers/acis/README.md) |
 | `l2j` | Interlude (default), High Five | 740-746 / 267-273 | [servers/l2j](servers/l2j/README.md) |
+| `lisvus` | Scions of Destiny (C4) | 656-665 | [servers/lisvus](servers/lisvus/README.md) |
 
 ## Requirements
 
@@ -89,7 +90,7 @@ type `//admin` in the game chat.
 
 - Inspired by [stsourlidakis/l2jmobius-docker](https://github.com/stsourlidakis/l2jmobius-docker) (WTFPL),
   rewritten for the current L2jMobius layout and generalised to several server emulators.
-- L2jMobius and L2J Server are licensed under the GNU GPL v3; see the upstream repositories. The public
+- L2jMobius, L2J Server and L2JLisvus are licensed under the GNU GPL v3; see the upstream repositories. The public
   aCis repository ships no license file; see its project page.
 - This repository's own files are licensed under the [MIT License](LICENSE). The server sources are not
   part of it; they are downloaded from their upstream repositories under their own licenses.

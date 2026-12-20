@@ -20,8 +20,8 @@ git -C sources/l2j_mobius push mine HEAD:refs/heads/master
 git submodule set-url sources/l2j_mobius https://github.com/<you>/L2J_Mobius.git
 ```
 
-The same works for `sources/acis` and the L2J Server submodules in `sources/l2j/` (one repository each for
-login, game and datapack). Commit your changes in the submodule, push them to your mirror and record the new
+The same works for `sources/acis`, `sources/lisvus` and the L2J Server submodules in `sources/l2j/` (one
+repository each for login, game and datapack). Commit your changes in the submodule, push them to your mirror and record the new
 submodule commit in this repository. Merge upstream changes into your mirror from time to time.
 
 GitHub does not charge for repository storage (private repositories included); just keep within GitHub's
