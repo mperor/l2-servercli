@@ -87,19 +87,24 @@ fetch_commit() {
 
 # Moves an existing checkout to the recorded commit when that changed since the last sync (e.g. after
 # git pull of an update). A checkout moved on purpose ($CLI update, own commits) is left alone; so is one
-# with local changes. The last synced commit is kept in the submodule's git config (l2server.synced).
+# with local changes. The last synced commit is kept in the submodule's git config (l2server.synced); a
+# checkout from before that setting counts as moved on purpose unless this repository once recorded its commit.
 sync_submodule() {
 	local name="$1" path recorded current synced
 	path="$(submodule_path "$name")"
 	recorded="$(recorded_commit "$path")"
 	current="$(sub "$name" rev-parse HEAD)"
-	synced="$(sub "$name" config --get l2server.synced || echo "$current")"
+	synced="$(sub "$name" config --get l2server.synced || true)"
 	if [ "$current" = "$recorded" ]; then
 		[ "$synced" = "$recorded" ] || sub "$name" config l2server.synced "$recorded"
 		return
 	fi
-	if [ "$synced" = "$recorded" ]; then
-		warn "$path is at ${current:0:10}, this repository records ${recorded:0:10} (record it with: git add $path)"
+	if [ -z "$synced" ] && grep -q "$current" < <(git log --format= --raw --no-abbrev -- "$path"); then
+		synced="$current"
+	fi
+	if [ "$current" != "$synced" ]; then
+		warn "$path is at ${current:0:10}, this repository records ${recorded:0:10}" \
+			"(keep it: git add $path; go back: git submodule update $path)"
 		return
 	fi
 	if [ -n "$(sub "$name" status --porcelain --untracked-files=no)" ]; then
@@ -127,6 +132,7 @@ ensure_submodule() {
 	if [ -d ".git/modules/$name" ]; then
 		log "Restoring submodule working tree $path"
 		git submodule update --init "$path"
+		sync_submodule "$name"
 		return
 	fi
 
@@ -481,26 +487,38 @@ confirm() {
 
 backups_dir() { echo "data/backups/$(env_get COMPOSE_PROJECT_NAME)"; }
 
+# Whether the archives of a backup directory are complete (mariadb-dump ends a finished dump with that line)
+check_backup() {
+	gzip -t "$1/database.sql.gz" 2> /dev/null || return 1
+	gzip -dc "$1/database.sql.gz" | tail -n 1 | grep -q '^-- Dump completed' || return 1
+	[ ! -f "$1/state.tar.gz" ] || tar -tzf "$1/state.tar.gz" > /dev/null 2>&1
+}
+
 # The project's database and game state (registration) into data/backups/<project>/<date-time>/, with
-# the SQL fingerprint, so restore brings back the matching warning state as well
+# the SQL fingerprint, so restore brings back the matching warning state as well.
+# Written to <date-time>.partial and renamed once complete, so a failed backup never looks like a good one
 cmd_backup() {
-	local project dir
+	local project dir tmp
 	project="$(env_get COMPOSE_PROJECT_NAME)"
 	docker volume inspect "${project}_db-data" > /dev/null 2>&1 || die "$project has no database yet; start it with: $CLI up"
 	dir="$(backups_dir)/$(date +%Y%m%d-%H%M%S)"
-	mkdir -p "$dir"
+	tmp="$dir.partial"
 	docker compose up -d --wait db
+	mkdir -p "$tmp"
 	log "Backing up the database"
 	# --single-transaction: a consistent dump while the servers keep running
-	docker compose exec -T db sh -c 'mariadb-dump -uroot -p"$MARIADB_ROOT_PASSWORD" --single-transaction \
-		--databases "$MARIADB_DATABASE" | gzip' > "$dir/database.sql.gz"
+	docker compose exec -T db bash -o pipefail -c 'mariadb-dump -uroot -p"$MARIADB_ROOT_PASSWORD" --single-transaction \
+		--databases "$MARIADB_DATABASE" | gzip' > "$tmp/database.sql.gz" \
+		|| { rm -rf "$tmp"; die "The database dump failed, no backup was made"; }
 	if docker volume inspect "${project}_game-state" > /dev/null 2>&1; then
 		log "Backing up the game state"
 		# MSYS_NO_PATHCONV: Git Bash would turn /state into a Windows path (no effect elsewhere)
 		MSYS_NO_PATHCONV=1 docker run --rm -v "${project}_game-state:/state:ro" --entrypoint tar mariadb:11.8 -czf - -C /state . \
-			> "$dir/state.tar.gz"
+			> "$tmp/state.tar.gz" || { rm -rf "$tmp"; die "Saving the game state failed, no backup was made"; }
 	fi
-	[ -f "$(sql_fingerprint_file)" ] && cp "$(sql_fingerprint_file)" "$dir/sql-fingerprint"
+	check_backup "$tmp" || { rm -rf "$tmp"; die "The backup is incomplete, no backup was made"; }
+	[ -f "$(sql_fingerprint_file)" ] && cp "$(sql_fingerprint_file)" "$tmp/sql-fingerprint"
+	mv "$tmp" "$dir"
 	log "Saved $dir ($(du -sh "$dir" | cut -f1)). Restore it with: $CLI restore $(basename "$dir")"
 }
 
@@ -509,12 +527,13 @@ cmd_restore() {
 	project="$(env_get COMPOSE_PROJECT_NAME)"
 	if [ -z "$name" ]; then
 		echo "Backups of $project (in $(backups_dir)/):"
-		ls -1 "$(backups_dir)" 2> /dev/null | sed 's/^/  /' | grep . || echo "  none; make one with: $CLI backup"
+		ls -1 "$(backups_dir)" 2> /dev/null | sed '/\.partial$/d; s/^/  /' | grep . || echo "  none; make one with: $CLI backup"
 		echo "Restore one with: $CLI restore <name>"
 		return
 	fi
 	dir="$(backups_dir)/$name"
 	[ -f "$dir/database.sql.gz" ] || die "No backup $name of $project. List them with: $CLI restore"
+	check_backup "$dir" || die "Backup $name is damaged or incomplete; nothing was changed"
 	confirm "Replace the database and game state of $project with backup $name?"
 
 	prepare
@@ -525,7 +544,8 @@ cmd_restore() {
 	docker compose up -d --wait db
 	log "Restoring the database"
 	docker compose exec -T db sh -c 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" -e "DROP DATABASE IF EXISTS \`$MARIADB_DATABASE\`"'
-	docker compose exec -T db sh -c 'gunzip | mariadb -uroot -p"$MARIADB_ROOT_PASSWORD"' < "$dir/database.sql.gz"
+	docker compose exec -T db bash -o pipefail -c 'gunzip | mariadb -uroot -p"$MARIADB_ROOT_PASSWORD"' < "$dir/database.sql.gz" \
+		|| die "Restoring the database failed, it is incomplete now; the login and game servers stay stopped"
 	if [ -f "$dir/state.tar.gz" ]; then
 		log "Restoring the game state"
 		MSYS_NO_PATHCONV=1 docker run --rm -i -v "${project}_game-state:/state" --entrypoint sh mariadb:11.8 \
@@ -544,6 +564,9 @@ cmd_reset() {
 	local project
 	project="$(env_get COMPOSE_PROJECT_NAME)"
 	confirm "Delete the database (accounts, characters) and game state of $project and create them anew? Back up first with: $CLI backup."
+	# Built before anything is deleted, so a failing build costs no data
+	prepare
+	docker compose build
 	docker compose --profile tools down
 	local key
 	for key in db-data game-state; do
@@ -552,7 +575,9 @@ cmd_reset() {
 			docker volume rm "${project}_$key" > /dev/null
 		fi
 	done
-	rm -f "$(sql_fingerprint_file)"
+	# Empty volumes, so that cmd_up does not copy the data of an earlier layout again (migrate_legacy_volumes)
+	docker compose up --no-start
+	save_sql_fingerprint
 	cmd_up
 }
 
